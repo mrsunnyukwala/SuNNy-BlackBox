@@ -1097,4 +1097,22 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             return 0;
         }
     }
+
+    private static boolean isVirtualOnlyGoogleIntent(Intent intent) {
+        if (intent == null) return false;
+        String pkg = intent.getPackage();
+        if (pkg == null && intent.getComponent() != null) {
+            pkg = intent.getComponent().getPackageName();
+        }
+        if ("com.google.android.gms".equals(pkg)
+                || "com.google.android.gsf".equals(pkg)
+                || "com.google.android.gsf.login".equals(pkg)
+                || "com.android.vending".equals(pkg)) {
+            return true;
+        }
+        String action = intent.getAction();
+        return action != null && (action.startsWith("com.google.android.gms.")
+                || action.startsWith("com.google.android.c2dm.")
+                || action.startsWith("com.android.vending."));
+    }
 }
