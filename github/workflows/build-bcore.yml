@@ -1,0 +1,42 @@
+name: Build Bcore AAR
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Accept Android SDK Licenses
+        run: |
+          SDK_MGR=$(find "$ANDROID_HOME" -name sdkmanager | head -n 1)
+          if [ -n "$SDK_MGR" ]; then
+            yes | "$SDK_MGR" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Build Clean Bcore AAR
+        run: |
+          sed -i 's/minifyEnabled true/minifyEnabled false/g' Bcore/build.gradle* 2>/dev/null || true
+          if [ -f "./gradlew" ]; then
+            chmod +x gradlew
+            ./gradlew :Bcore:assembleRelease --no-daemon
+          else
+            gradle :Bcore:assembleRelease --no-daemon
+          fi
+
+      - name: Upload Bcore AAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bcore-AAR
+          path: Bcore/build/outputs/aar/*.aar
+          if-no-files-found: error
