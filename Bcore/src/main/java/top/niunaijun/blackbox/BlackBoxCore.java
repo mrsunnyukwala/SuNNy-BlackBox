@@ -227,18 +227,21 @@ public class BlackBoxCore extends ClientConfiguration {
         mServicesInitialized = false;
 
         try {
-            if (isMainProcess() && !isBlackProcessRunning()) {
-                long now = System.currentTimeMillis();
-                if (now - mLastServiceInitAttempt > 2000L) {
-                    mLastServiceInitAttempt = now;
-                    Slog.w(TAG, "Black process not running, starting it...");
-                    startBlackProcess();
+            // SystemCallProvider wakes :black automatically without blocking sleeps.
+            pm = getServiceInternal(ServiceManager.PACKAGE_MANAGER);
+            am = getServiceInternal(ServiceManager.ACTIVITY_MANAGER);
+            if (pm == null || !pm.isBinderAlive() || am == null || !am.isBinderAlive()) {
+                if (isMainProcess()) {
+                    long now = System.currentTimeMillis();
+                    if (now - mLastServiceInitAttempt > 2500L) {
+                        mLastServiceInitAttempt = now;
+                        startBlackProcess();
+                    }
                 }
+                return false;
             }
 
-            String[] serviceNames = {
-                ServiceManager.ACTIVITY_MANAGER,
-                ServiceManager.PACKAGE_MANAGER,
+            String[] extraServices = {
                 ServiceManager.STORAGE_MANAGER,
                 ServiceManager.USER_MANAGER,
                 ServiceManager.JOB_MANAGER,
@@ -246,25 +249,16 @@ public class BlackBoxCore extends ClientConfiguration {
                 ServiceManager.LOCATION_MANAGER,
                 ServiceManager.NOTIFICATION_MANAGER
             };
-
-            for (String serviceName : serviceNames) {
+            for (String serviceName : extraServices) {
                 try {
                     getServiceInternal(serviceName);
-                } catch (Exception e) {
-                    Slog.w(TAG, "Failed to initialize service: " + serviceName, e);
+                } catch (Exception ignored) {
                 }
             }
 
-            pm = mServices.get(ServiceManager.PACKAGE_MANAGER);
-            am = mServices.get(ServiceManager.ACTIVITY_MANAGER);
-            if (pm != null && pm.isBinderAlive() && am != null && am.isBinderAlive()) {
-                mServicesInitialized = true;
-                Slog.d(TAG, "Core services initialized successfully");
-                notifyServiceAvailableCallbacks();
-                return true;
-            }
-            Slog.w(TAG, "Core services not ready yet (pm=" + (pm != null) + ", am=" + (am != null) + ")");
-            return false;
+            mServicesInitialized = true;
+            notifyServiceAvailableCallbacks();
+            return true;
         } catch (Exception e) {
             Slog.e(TAG, "Failed to initialize services: " + e.getMessage());
             mServicesInitialized = false;
@@ -289,16 +283,7 @@ public class BlackBoxCore extends ClientConfiguration {
         
         
         
-        if (isMainProcess() && !isBlackProcessRunning()) {
-            Slog.w(TAG, "Main process trying to access service " + name + " but black process not running, starting it...");
-            startBlackProcess();
-            
-            try {
-                Thread.sleep(1000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        // Avoid 1s blocking sleep per service; ProviderCall below wakes :black directly.
         
         
         long startTime = System.currentTimeMillis();

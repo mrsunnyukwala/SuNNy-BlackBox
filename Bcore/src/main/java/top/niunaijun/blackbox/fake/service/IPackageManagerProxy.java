@@ -730,9 +730,36 @@ public class IPackageManagerProxy extends BinderInvocationStub {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
             int uid = (Integer) args[0];
-            if (uid == BlackBoxCore.getHostUid()) {
-                args[0] = BActivityThread.getBUid();
-                uid = (int) args[0];
+            int userId = BActivityThread.getUserId();
+            if (uid == BlackBoxCore.getHostUid() || uid == android.os.Process.myUid()) {
+                java.util.LinkedHashSet<String> merged = new java.util.LinkedHashSet<>();
+                String curPkg = BActivityThread.getAppPackageName();
+                if (curPkg != null && !curPkg.isEmpty()) {
+                    merged.add(curPkg);
+                }
+                try {
+                    String[] ownPkgs = BlackBoxCore.getBPackageManager().getPackagesForUid(BActivityThread.getBUid());
+                    if (ownPkgs != null) {
+                        for (String p : ownPkgs) {
+                            if (p != null && !p.isEmpty()) merged.add(p);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                try {
+                    List<PackageInfo> installed = BlackBoxCore.getBPackageManager().getInstalledPackages(0, userId);
+                    if (installed != null) {
+                        for (PackageInfo pi : installed) {
+                            if (pi != null && pi.packageName != null && !pi.packageName.isEmpty()) {
+                                merged.add(pi.packageName);
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (!merged.isEmpty()) {
+                    return merged.toArray(new String[0]);
+                }
             }
             String[] packagesForUid = BlackBoxCore.getBPackageManager().getPackagesForUid(uid);
             Slog.d(TAG, args[0] + " , " + BActivityThread.getAppProcessName() + " GetPackagesForUid: " + Arrays.toString(packagesForUid));

@@ -230,11 +230,6 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                             .resolveContentProvider(
                                     authStr, GET_META_DATA, BActivityThread.getUserId());
                     if (providerInfo == null) {
-                        if (isGoogleProvider) {
-                            content = method.invoke(who, args);
-                            ContentProviderDelegate.update(content, authStr);
-                            return content;
-                        }
                         return null;
                     }
                     IBinder providerBinder = null;
@@ -331,6 +326,10 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             String resolvedType = (String) args[2];
             ResolveInfo resolveInfo = BlackBoxCore.getBPackageManager().resolveService(intent, 0, resolvedType, BActivityThread.getUserId());
             if (resolveInfo == null) {
+                if (isVirtualOnlyGoogleIntent(intent)) {
+                    Slog.w(TAG, "StartService: Blocked fallthrough to host GMS for " + intent);
+                    return null;
+                }
                 return method.invoke(who, args);
             }
 
@@ -463,6 +462,12 @@ public class IActivityManagerProxy extends ClassInvocationStub {
             userId = userId == -1 ? BActivityThread.getUserId() : userId;
             ResolveInfo resolveInfo = BlackBoxCore.getBPackageManager().resolveService(intent, 0, resolvedType, userId);
             if (resolveInfo != null || AppSystemEnv.isOpenPackage(intent.getComponent())) {
+                if (args.length > 6
+                        && ("bindIsolatedService".equals(method.getName())
+                        || "bindServiceInstance".equals(method.getName()))
+                        && args[6] instanceof String) {
+                    intent.putExtra("_B_|_InstanceName", (String) args[6]);
+                }
                 Intent proxyIntent = BlackBoxCore.getBActivityManager().bindService(intent,
                         connection == null ? null : connection.asBinder(),
                         resolvedType,
@@ -519,8 +524,12 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                     args[2] = proxyIntent;
                     return method.invoke(who, args);
                 }
-            }
-            return method.invoke(who, args);
+                }
+                if (isVirtualOnlyGoogleIntent(intent)) {
+                    Slog.w(TAG, "BindServiceCommon: Blocked fallthrough to host GMS for " + intent);
+                    return method.getReturnType() == boolean.class ? Boolean.FALSE : 0;
+                }
+                return method.invoke(who, args);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             Throwable failure = cause != null ? cause : e;

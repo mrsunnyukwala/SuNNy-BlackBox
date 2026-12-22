@@ -93,18 +93,16 @@ public class GmsCore {
     }
 
     public static InstallResult installGApps(int userId) {
-        Set<String> ordered = new java.util.LinkedHashSet<>();
-        ordered.add(GSF_PKG);
-        ordered.add("com.google.android.gsf.login");
-        ordered.add(GMS_PKG);
-        ordered.add(VENDING_PKG);
-        ordered.addAll(GOOGLE_SERVICE);
-        ordered.addAll(GOOGLE_APP);
+        Set<String> coreOnly = new java.util.LinkedHashSet<>();
+        coreOnly.add(GSF_PKG);
+        coreOnly.add("com.google.android.gsf.login");
+        coreOnly.add(GMS_PKG);
+        coreOnly.add(VENDING_PKG);
 
         Set<String> required = new HashSet<>();
         required.add(GMS_PKG);
 
-        return installPackagesBestEffort(ordered, userId, required);
+        return installPackagesBestEffort(coreOnly, userId, required);
     }
 
     public static void uninstallGApps(int userId) {
