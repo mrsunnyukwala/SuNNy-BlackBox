@@ -1402,7 +1402,7 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
             if (option.isFlag(InstallOption.FLAG_SYSTEM)) {
                 try {
                     hostApplicationInfo = BlackBoxCore.getPackageManager()
-                            .getApplicationInfo(packageName, 0);
+                            .getApplicationInfo(packageName, PackageManager.GET_META_DATA);
                     splitApkPaths = hostApplicationInfo.splitSourceDirs;
                 } catch (PackageManager.NameNotFoundException e) {
                     return result.installError(packageName,
@@ -1421,7 +1421,16 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
                 return result.installError(packageArchiveInfo.packageName,
                         msg + "\n" + (BlackBoxCore.is64Bit() ? "The box does not support 32-bit Application" : "The box does not support 64-bit Application"));
             }
-            PackageParser.Package aPackage = parserApk(packageToParse.getAbsolutePath());
+            PackageParser.Package aPackage = null;
+            if (option.isFlag(InstallOption.FLAG_SYSTEM) && splitApkPaths != null && splitApkPaths.length > 0) {
+                File parentDir = apkFile.getParentFile();
+                if (parentDir != null && parentDir.isDirectory()) {
+                    aPackage = parserApk(parentDir.getAbsolutePath());
+                }
+            }
+            if (aPackage == null) {
+                aPackage = parserApk(packageToParse.getAbsolutePath());
+            }
             if (aPackage == null) {
                 return result.installError("parser apk error.");
             }
@@ -1442,6 +1451,12 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
 
             if (option.isFlag(InstallOption.FLAG_SYSTEM)) {
                 aPackage.applicationInfo = hostApplicationInfo;
+                if (hostApplicationInfo != null && !TextUtils.isEmpty(hostApplicationInfo.sourceDir)) {
+                    aPackage.baseCodePath = hostApplicationInfo.sourceDir;
+                }
+                if (aPackage.mAppMetaData == null && hostApplicationInfo != null && hostApplicationInfo.metaData != null) {
+                    aPackage.mAppMetaData = hostApplicationInfo.metaData;
+                }
             }
             synchronized (mPackages) {
                 previousSettings = mPackages.get(aPackage.packageName);
@@ -1942,10 +1957,16 @@ public class BPackageManagerService extends IBPackageManagerService.Stub impleme
         try {
             PackageParser parser = PackageParserCompat.createParser(new File(file));
             PackageParser.Package aPackage = PackageParserCompat.parsePackage(parser, new File(file), 0);
-            PackageParserCompat.collectCertificates(parser, aPackage, 0);
+            if (aPackage != null) {
+                try {
+                    PackageParserCompat.collectCertificates(parser, aPackage, 0);
+                } catch (Throwable certError) {
+                    Slog.w(TAG, "collectCertificates warning for " + file + ": " + certError.getMessage());
+                }
+            }
             return aPackage;
         } catch (Throwable t) {
-            t.printStackTrace();
+            Slog.e(TAG, "parserApk failed for " + file + ": " + t.getMessage(), t);
         }
         return null;
     }

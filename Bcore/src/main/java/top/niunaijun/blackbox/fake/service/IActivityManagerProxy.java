@@ -211,30 +211,32 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                     return content;
                 }
 
-                if (auth.equals("settings")
-                        || auth.equals("media")
-                        || auth.equals("telephony")
-                        || ((String) auth).contains("com.google.android.gms")
-                        || ((String) auth).contains("com.android.vending")
-                        || ((String) auth).contains("com.google.android.gsf")
-                        || auth.equals("com.google.android.gms.chimera")
-                        || auth.equals("com.huawei.android.launcher.settings")
-                        || auth.equals("com.hihonor.android.launcher.settings")) {
+                String authStr = (String) auth;
+                boolean isHostSystemProvider = authStr.equals("settings")
+                        || authStr.equals("media")
+                        || authStr.equals("telephony")
+                        || authStr.equals("com.huawei.android.launcher.settings")
+                        || authStr.equals("com.hihonor.android.launcher.settings");
+                boolean isGoogleProvider = authStr.contains("com.google.android.gms")
+                        || authStr.contains("com.android.vending")
+                        || authStr.contains("com.google.android.gsf");
+
+                if (isHostSystemProvider) {
                     content = method.invoke(who, args);
-                    ContentProviderDelegate.update(content, (String) auth);
+                    ContentProviderDelegate.update(content, authStr);
                     return content;
                 } else {
-                    
-
                     ProviderInfo providerInfo = BlackBoxCore.getBPackageManager()
                             .resolveContentProvider(
-                                    (String) auth, GET_META_DATA, BActivityThread.getUserId());
+                                    authStr, GET_META_DATA, BActivityThread.getUserId());
                     if (providerInfo == null) {
-                        
+                        if (isGoogleProvider) {
+                            content = method.invoke(who, args);
+                            ContentProviderDelegate.update(content, authStr);
+                            return content;
+                        }
                         return null;
                     }
-
-                    
                     IBinder providerBinder = null;
                     if (BActivityThread.getAppPid() != -1) {
                         AppConfig appConfig = BlackBoxCore.getBActivityManager()
@@ -242,6 +244,9 @@ public class IActivityManagerProxy extends ClassInvocationStub {
                                         providerInfo.packageName,
                                         providerInfo.processName,
                                         BActivityThread.getUserId());
+                        if (appConfig == null) {
+                            return null;
+                        }
                         if (appConfig.bpid != BActivityThread.getAppPid()) {
                             providerBinder = BlackBoxCore.getBActivityManager()
                                     .acquireContentProviderClient(providerInfo);

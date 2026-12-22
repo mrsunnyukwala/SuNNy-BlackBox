@@ -207,27 +207,27 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             if (packageName == null) {
                 return method.invoke(who, args);
             }
-
             int userId = BlackBoxCore.getUserId();
             if (BlackBoxCore.get().isInstalled(packageName, userId)) {
-                Object info = createFakeInstallSourceInfo();
+                Object info = createVirtualInstallSourceInfo();
                 if (info != null) {
                     return info;
                 }
-                // Last resort: behave like "not installed" rather than crashing the caller with NPE.
-                throw new PackageManager.NameNotFoundException(packageName);
+                try {
+                    MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
+                    return method.invoke(who, args);
+                } catch (Throwable ignored) {
+                    return null;
+                }
             }
-
             if (AppSystemEnv.isOpenPackage(packageName)) {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
                 return method.invoke(who, args);
             }
-
-            throw new PackageManager.NameNotFoundException(packageName);
+            return null;
         }
 
-        private Object createFakeInstallSourceInfo() {
-            // Privacy-first: never leak host installer / store identity. Return an object with null fields.
+        private Object createVirtualInstallSourceInfo() {
             try {
                 Class<?> cls = Class.forName("android.content.pm.InstallSourceInfo");
                 Constructor<?>[] ctors = cls.getDeclaredConstructors();
@@ -235,20 +235,29 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                     return null;
                 }
                 for (Constructor<?> ctor : ctors) {
+                    Class<?>[] types = ctor.getParameterTypes();
+                    boolean takesParcel = false;
+                    for (Class<?> t : types) {
+                        if (t == android.os.Parcel.class) {
+                            takesParcel = true;
+                            break;
+                        }
+                    }
+                    if (takesParcel) continue;
                     try {
                         ctor.setAccessible(true);
-                        Class<?>[] types = ctor.getParameterTypes();
                         Object[] params = new Object[types.length];
+                        int strIdx = 0;
                         for (int i = 0; i < types.length; i++) {
                             Class<?> t = types[i];
                             if (t == String.class) {
-                                params[i] = null;
+                                params[i] = (strIdx == 0 || strIdx == 2) ? "com.android.vending" : null;
+                                strIdx++;
                             } else if (t == int.class || t == Integer.class) {
                                 params[i] = 0;
                             } else if (t == boolean.class || t == Boolean.class) {
                                 params[i] = false;
                             } else {
-                                // SigningInfo / other parcelables: null
                                 params[i] = null;
                             }
                         }
@@ -280,7 +289,7 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, 3);
                 return method.invoke(who, args);
             }
-            throw new PackageManager.NameNotFoundException(packageName);
+            throw new IllegalArgumentException("Unknown package: " + packageName);
         }
     }
 
@@ -298,7 +307,7 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, 3);
                 return method.invoke(who, args);
             }
-            throw new PackageManager.NameNotFoundException(packageName);
+            throw new IllegalArgumentException("Unknown package: " + packageName);
         }
     }
 
@@ -315,7 +324,7 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
                 return method.invoke(who, args);
             }
-            throw new PackageManager.NameNotFoundException(packageName);
+            throw new IllegalArgumentException("Unknown package: " + packageName);
         }
     }
 
@@ -333,8 +342,8 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
                 return method.invoke(who, args);
             }
-            throw new PackageManager.NameNotFoundException(
-                    componentName != null ? componentName.flattenToString() : null);
+            throw new IllegalArgumentException("Unknown component: "
+                    + (componentName != null ? componentName.flattenToString() : null));
         }
     }
 
@@ -352,22 +361,8 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             }
             
             
-            if ("com.android.vending".equals(packageName)) {
-                PackageInfo fake = createFakeGooglePlayServicesPackageInfo();
-                // Privacy-first (OG): by default keep Play Store fully fake.
-                // If needed for compatibility, allow an explicit opt-in fallback.
-                if (shouldAttachSigningInfo(flags) && isHostSigningFallbackEnabled()) {
-                    PackageInfo real = tryGetRealHostPackageInfo(who, method, args);
-                    if (real != null) {
-                        attachSigningInfo(fake, real);
-                    }
-                }
-                return fake;
-            }
-            
             PackageInfo packageInfo = BlackBoxCore.getBPackageManager().getPackageInfo(packageName, flags, BlackBoxCore.getUserId());
             if (packageInfo != null) {
-                
                 if (packageInfo.requestedPermissions != null && packageInfo.requestedPermissionsFlags != null) {
                     for (int i = 0; i < packageInfo.requestedPermissions.length; i++) {
                         String perm = packageInfo.requestedPermissions[i];
@@ -384,6 +379,16 @@ public class IPackageManagerProxy extends BinderInvocationStub {
             if (AppSystemEnv.isOpenPackage(packageName)) {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
                 return method.invoke(who, args);
+            }
+            if ("com.android.vending".equals(packageName)) {
+                PackageInfo fake = createFakeGooglePlayServicesPackageInfo();
+                if (shouldAttachSigningInfo(flags)) {
+                    PackageInfo real = tryGetRealHostPackageInfo(who, method, args);
+                    if (real != null) {
+                        attachSigningInfo(fake, real);
+                    }
+                }
+                return fake;
             }
             return null;
         }
@@ -476,14 +481,13 @@ public class IPackageManagerProxy extends BinderInvocationStub {
                 if (applicationInfo != null) {
                     return applicationInfo.uid;
                 }
-                throw new PackageManager.NameNotFoundException(packageName);
+                return -1;
             }
-
             if (BlackBoxCore.getHostPkg().equals(packageName) || AppSystemEnv.isOpenPackage(packageName)) {
                 MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
                 return method.invoke(who, args);
             }
-            throw new PackageManager.NameNotFoundException(packageName);
+            return -1;
         }
     }
 
@@ -749,7 +753,15 @@ public class IPackageManagerProxy extends BinderInvocationStub {
     public static class GetSharedLibraries extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            
+            try {
+                MethodParameterUtils.replaceFirstAppPkg(args);
+                MethodParameterUtils.replaceUserIdIfNeeded(args, args.length - 1);
+                Object res = method.invoke(who, args);
+                if (res != null) {
+                    return res;
+                }
+            } catch (Throwable ignored) {
+            }
             return ParceledListSliceCompat.create(new ArrayList<>());
         }
     }
@@ -865,9 +877,11 @@ public class IPackageManagerProxy extends BinderInvocationStub {
     public static class DisableIconLoading extends MethodHook {
         @Override
         protected Object hook(Object who, Method method, Object[] args) throws Throwable {
-            
-            Slog.d(TAG, "Blocking icon loading to prevent resource errors");
-            return null; 
+            try {
+                return method.invoke(who, args);
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
     }
 

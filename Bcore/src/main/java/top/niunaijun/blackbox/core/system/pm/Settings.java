@@ -759,7 +759,13 @@ import top.niunaijun.blackbox.utils.compat.PackageParserCompat;
         try {
             PackageParser parser = PackageParserCompat.createParser(new File(file));
             PackageParser.Package aPackage = PackageParserCompat.parsePackage(parser, new File(file), 0);
-            PackageParserCompat.collectCertificates(parser, aPackage, 0);
+            if (aPackage != null) {
+                try {
+                    PackageParserCompat.collectCertificates(parser, aPackage, 0);
+                } catch (Throwable certError) {
+                    Slog.w(TAG, "collectCertificates warning for " + file + ": " + certError.getMessage());
+                }
+            }
             return aPackage;
         } catch (Throwable t) {
             t.printStackTrace();

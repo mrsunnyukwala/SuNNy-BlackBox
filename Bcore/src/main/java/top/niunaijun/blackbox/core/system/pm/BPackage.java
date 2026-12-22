@@ -119,7 +119,9 @@ public class BPackage implements Parcelable {
         this.requestedPermissions = aPackage.requestedPermissions;
         if (BuildCompat.isPie()) {
             this.mSigningDetails = new SigningDetails(aPackage.mSigningDetails);
-            this.mSignatures = this.mSigningDetails.signatures;
+            this.mSignatures = this.mSigningDetails.signatures != null
+                    ? this.mSigningDetails.signatures
+                    : aPackage.mSignatures;
         } else {
             this.mSignatures = aPackage.mSignatures;
         }
@@ -444,7 +446,9 @@ public class BPackage implements Parcelable {
         }
 
         public SigningDetails(PackageParser.SigningDetails signingDetails) {
-            if (signingDetails.pastSigningCertificates == null) {
+            if (signingDetails == null) {
+                this.signatures = null;
+            } else if (signingDetails.pastSigningCertificates == null) {
                 this.signatures = signingDetails.signatures;
             } else {
                 this.signatures = signingDetails.pastSigningCertificates;

@@ -219,116 +219,57 @@ public class BlackBoxCore extends ClientConfiguration {
     }
 
     public boolean areServicesAvailable() {
-        if (mServicesInitialized) {
+        IBinder pm = mServices.get(ServiceManager.PACKAGE_MANAGER);
+        IBinder am = mServices.get(ServiceManager.ACTIVITY_MANAGER);
+        if (mServicesInitialized && pm != null && pm.isBinderAlive() && am != null && am.isBinderAlive()) {
             return true;
         }
-        
-        try {
-            
-            if (isMainProcess() && !isBlackProcessRunning()) {
-                Slog.w(TAG, "Black process not running, starting it and using fallback services...");
-                startBlackProcess();
-                
-                
-                String[] serviceNames = {
-                    ServiceManager.ACTIVITY_MANAGER,
-                    ServiceManager.PACKAGE_MANAGER,
-                    ServiceManager.STORAGE_MANAGER,
-                    ServiceManager.USER_MANAGER,
-                    ServiceManager.JOB_MANAGER,
+        mServicesInitialized = false;
 
-                    ServiceManager.ACCOUNT_MANAGER,
-                    ServiceManager.LOCATION_MANAGER,
-                    ServiceManager.NOTIFICATION_MANAGER
-                };
-                
-                for (String serviceName : serviceNames) {
-                    try {
-                        IBinder service = createFallbackService(serviceName);
-                        if (service != null) {
-                            mServices.put(serviceName, service);
-                        }
-                    } catch (Exception e) {
-                        Slog.w(TAG, "Failed to create fallback service: " + serviceName, e);
-                    }
+        try {
+            if (isMainProcess() && !isBlackProcessRunning()) {
+                long now = System.currentTimeMillis();
+                if (now - mLastServiceInitAttempt > 2000L) {
+                    mLastServiceInitAttempt = now;
+                    Slog.w(TAG, "Black process not running, starting it...");
+                    startBlackProcess();
                 }
-                
-                mServicesInitialized = true;
-                Slog.d(TAG, "Services initialized with fallbacks");
-                
-                notifyServiceAvailableCallbacks();
-                return true;
             }
-            
-            
+
             String[] serviceNames = {
                 ServiceManager.ACTIVITY_MANAGER,
                 ServiceManager.PACKAGE_MANAGER,
                 ServiceManager.STORAGE_MANAGER,
                 ServiceManager.USER_MANAGER,
                 ServiceManager.JOB_MANAGER,
-
                 ServiceManager.ACCOUNT_MANAGER,
                 ServiceManager.LOCATION_MANAGER,
                 ServiceManager.NOTIFICATION_MANAGER
             };
-            
+
             for (String serviceName : serviceNames) {
                 try {
                     getServiceInternal(serviceName);
                 } catch (Exception e) {
-                    Slog.w(TAG, "Failed to initialize service: " + serviceName + ", trying fallback", e);
-                    
-                    IBinder fallbackService = createFallbackService(serviceName);
-                    if (fallbackService != null) {
-                        mServices.put(serviceName, fallbackService);
-                    }
+                    Slog.w(TAG, "Failed to initialize service: " + serviceName, e);
                 }
             }
-            
-            Slog.d(TAG, "Services initialized successfully");
-            mServicesInitialized = true;
-            
-            notifyServiceAvailableCallbacks();
-        } catch (Exception e) {
-            Slog.e(TAG, "Failed to initialize services, using fallbacks: " + e.getMessage());
-            
-            try {
-                String[] serviceNames = {
-                    ServiceManager.ACTIVITY_MANAGER,
-                    ServiceManager.PACKAGE_MANAGER,
-                    ServiceManager.STORAGE_MANAGER,
-                    ServiceManager.USER_MANAGER,
-                    ServiceManager.JOB_MANAGER,
 
-                    ServiceManager.ACCOUNT_MANAGER,
-                    ServiceManager.LOCATION_MANAGER,
-                    ServiceManager.NOTIFICATION_MANAGER
-                };
-                
-                for (String serviceName : serviceNames) {
-                    try {
-                        IBinder service = createFallbackService(serviceName);
-                        if (service != null) {
-                            mServices.put(serviceName, service);
-                        }
-                    } catch (Exception fallbackEx) {
-                        Slog.w(TAG, "Failed to create fallback service: " + serviceName, fallbackEx);
-                    }
-                }
-                
+            pm = mServices.get(ServiceManager.PACKAGE_MANAGER);
+            am = mServices.get(ServiceManager.ACTIVITY_MANAGER);
+            if (pm != null && pm.isBinderAlive() && am != null && am.isBinderAlive()) {
                 mServicesInitialized = true;
-                Slog.d(TAG, "Services initialized with fallbacks after error");
-                
+                Slog.d(TAG, "Core services initialized successfully");
                 notifyServiceAvailableCallbacks();
                 return true;
-            } catch (Exception fallbackEx) {
-                Slog.e(TAG, "Failed to create fallback services", fallbackEx);
-                mServicesInitialized = false;
-                return false;
             }
+            Slog.w(TAG, "Core services not ready yet (pm=" + (pm != null) + ", am=" + (am != null) + ")");
+            return false;
+        } catch (Exception e) {
+            Slog.e(TAG, "Failed to initialize services: " + e.getMessage());
+            mServicesInitialized = false;
+            return false;
         }
-        return true;
     }
 
     public IBinder getService(String name) {

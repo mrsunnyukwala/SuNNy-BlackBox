@@ -49,8 +49,9 @@ public class GmsCore {
         return GOOGLE_APP.contains(str) || GOOGLE_SERVICE.contains(str);
     }
 
-    private static InstallResult installPackages(Set<String> list, int userId) {
+    private static InstallResult installPackagesBestEffort(Set<String> list, int userId, Set<String> required) {
         BlackBoxCore blackBoxCore = BlackBoxCore.get();
+        InstallResult firstRequiredFailure = null;
         for (String packageName : list) {
             if (blackBoxCore.isInstalled(packageName, userId)) {
                 continue;
@@ -58,13 +59,28 @@ public class GmsCore {
             try {
                 BlackBoxCore.getContext().getPackageManager().getApplicationInfo(packageName, 0);
             } catch (PackageManager.NameNotFoundException e) {
-                
+                if (required.contains(packageName) && firstRequiredFailure == null) {
+                    firstRequiredFailure = new InstallResult().installError("Host package missing: " + packageName);
+                }
                 continue;
             }
             InstallResult installResult = blackBoxCore.installPackageAsUser(packageName, userId);
-            if (!installResult.success) {
-                return installResult;
+            if (installResult == null || !installResult.success) {
+                String msg = installResult != null ? installResult.msg : "null result";
+                top.niunaijun.blackbox.utils.Slog.w(TAG, "installGApps package failed (userId=" + userId + "): " + packageName + " -> " + msg);
+                if (required.contains(packageName) && firstRequiredFailure == null) {
+                    firstRequiredFailure = installResult != null
+                            ? installResult
+                            : new InstallResult().installError("Failed to install " + packageName);
+                }
+            } else {
+                top.niunaijun.blackbox.utils.Slog.i(TAG, "installGApps installed (userId=" + userId + "): " + packageName);
             }
+        }
+        if (!isInstalledGoogleService(userId)) {
+            return firstRequiredFailure != null
+                    ? firstRequiredFailure
+                    : new InstallResult().installError("Google Play Services not installed in user " + userId);
         }
         return new InstallResult();
     }
@@ -77,17 +93,18 @@ public class GmsCore {
     }
 
     public static InstallResult installGApps(int userId) {
-        Set<String> googleApps = new HashSet<>();
+        Set<String> ordered = new java.util.LinkedHashSet<>();
+        ordered.add(GSF_PKG);
+        ordered.add("com.google.android.gsf.login");
+        ordered.add(GMS_PKG);
+        ordered.add(VENDING_PKG);
+        ordered.addAll(GOOGLE_SERVICE);
+        ordered.addAll(GOOGLE_APP);
 
-        googleApps.addAll(GOOGLE_SERVICE);
-        googleApps.addAll(GOOGLE_APP);
+        Set<String> required = new HashSet<>();
+        required.add(GMS_PKG);
 
-        InstallResult installResult = installPackages(googleApps, userId);
-        if (!installResult.success) {
-            uninstallGApps(userId);
-            return installResult;
-        }
-        return installResult;
+        return installPackagesBestEffort(ordered, userId, required);
     }
 
     public static void uninstallGApps(int userId) {
