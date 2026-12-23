@@ -404,6 +404,12 @@ public class BActivityThread extends IBActivityThread.Stub {
 
         ApplicationInfo applicationInfo = packageInfo.applicationInfo;
 
+        if ("com.android.chrome".equals(packageName)) {
+            logChromeCheck("CHROME-CHECK src=" + applicationInfo.sourceDir
+                    + " splits=" + Arrays.toString(applicationInfo.splitSourceDirs)
+                    + " splitNames=" + Arrays.toString(applicationInfo.splitNames)
+                    + " nativeLib=" + applicationInfo.nativeLibraryDir);
+        }
         ensureApacheLegacyOnSharedLibraryPath(applicationInfo);
         if (packageInfo.providers == null) {
             packageInfo.providers = new ProviderInfo[]{};
@@ -427,6 +433,9 @@ public class BActivityThread extends IBActivityThread.Stub {
             BRLoadedApk.get(loadedApk).getClassLoader();
         } catch (Throwable t) {
             Slog.w(TAG, "Failed to (re)create LoadedApk classloader: " + t.getMessage());
+        }
+        if ("com.android.chrome".equals(packageName)) {
+            logChromeCheck("CHROME-CHECK cl=" + BRLoadedApk.get(loadedApk).getClassLoader());
         }
 
         try {
@@ -1598,5 +1607,31 @@ public class BActivityThread extends IBActivityThread.Stub {
         ApplicationInfo appInfo;
         List<ProviderInfo> providers;
         Object info;
+    }
+
+    private static void logChromeCheck(String msg) {
+        Slog.w(TAG, msg);
+        try {
+            Context ctx = BlackBoxCore.getContext();
+            if (ctx == null) return;
+            File extDir = ctx.getExternalFilesDir(null);
+            File[] candidates = new File[] {
+                new File(ctx.getFilesDir(), "sunny_crash.txt"),
+                extDir != null ? new File(extDir, "sunny_crash.txt") : null,
+                new File(ctx.getCacheDir(), "sunny_crash.txt")
+            };
+            File target = null;
+            for (File f : candidates) {
+                if (f != null && f.exists()) {
+                    target = f;
+                    break;
+                }
+            }
+            if (target == null) target = candidates[0];
+            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(target, true)) {
+                fos.write(("\n[" + msg + "]\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        } catch (Throwable ignored) {
+        }
     }
 }
