@@ -115,15 +115,9 @@ public class ActiveServices {
         if (resolveInfo == null)
             return intent;
         ServiceInfo serviceInfo = resolveInfo.serviceInfo;
-        String targetProcessName = serviceInfo.processName;
-        String instanceName = intent.getStringExtra("_B_|_InstanceName");
-        if (instanceName != null && !instanceName.isEmpty()) {
-            intent.removeExtra("_B_|_InstanceName");
-            targetProcessName = targetProcessName + ":" + instanceName;
-        }
         ProcessRecord processRecord = BProcessManagerService.get().startProcessLocked(
                 serviceInfo.packageName,
-                targetProcessName,
+                serviceInfo.processName,
                 userId,
                 -1, Binder.getCallingPid());
 

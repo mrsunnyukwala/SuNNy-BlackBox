@@ -271,6 +271,8 @@ public class IAppOpsManagerProxy extends BinderInvocationStub {
             return safeAllowedResult(method);
         }
     }
+private static volatile boolean sLoggedSyncOpCtor = false;
+
 private static Object safeAllowedResult(Method method) {
     if (method == null) {
         return AppOpsManager.MODE_ALLOWED;
@@ -286,17 +288,18 @@ private static Object safeAllowedResult(Method method) {
         return null;
     }
     if ("android.app.SyncNotedAppOp".equals(ret.getName())) {
-        try {
-            for (java.lang.reflect.Constructor<?> c : ret.getDeclaredConstructors()) {
-                Class<?>[] types = c.getParameterTypes();
-                boolean hasParcel = false;
-                for (Class<?> t : types) {
-                    if (t == android.os.Parcel.class) {
-                        hasParcel = true;
-                        break;
-                    }
+        java.lang.reflect.Constructor<?>[] ctors = ret.getDeclaredConstructors();
+        for (java.lang.reflect.Constructor<?> c : ctors) {
+            Class<?>[] types = c.getParameterTypes();
+            boolean hasParcel = false;
+            for (Class<?> t : types) {
+                if (t == android.os.Parcel.class) {
+                    hasParcel = true;
+                    break;
                 }
-                if (hasParcel) continue;
+            }
+            if (hasParcel) continue;
+            try {
                 c.setAccessible(true);
                 Object[] params = new Object[types.length];
                 for (int i = 0; i < types.length; i++) {
@@ -310,9 +313,15 @@ private static Object safeAllowedResult(Method method) {
                         params[i] = null;
                     }
                 }
-                return c.newInstance(params);
+                Object instance = c.newInstance(params);
+                if (!sLoggedSyncOpCtor) {
+                    sLoggedSyncOpCtor = true;
+                    Slog.i(TAG, "SyncNotedAppOp matched ctor: " + java.util.Arrays.toString(types));
+                }
+                return instance;
+            } catch (Throwable t) {
+                Slog.w(TAG, "SyncNotedAppOp ctor failed " + java.util.Arrays.toString(types) + ": " + t);
             }
-        } catch (Throwable ignored) {
         }
     }
     return null;

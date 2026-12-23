@@ -469,9 +469,7 @@ public class BActivityThread extends IBActivityThread.Stub {
 
         NativeCore.init(Build.VERSION.SDK_INT);
         if (applicationInfo.nativeLibraryDir != null
-                && !applicationInfo.nativeLibraryDir.isEmpty()
-                && ("com.android.chrome".equals(packageName)
-                || new File(applicationInfo.nativeLibraryDir, "libchrome.so").isFile())) {
+                && new File(applicationInfo.nativeLibraryDir, "libchrome.so").isFile()) {
             NativeCore.enableChromiumLinkerReservationCompatibility(applicationInfo.nativeLibraryDir);
         }
         assert packageContext != null;
@@ -1164,12 +1162,6 @@ public class BActivityThread extends IBActivityThread.Stub {
         // LoadedApk caches these values separately from mApplicationInfo. Updating only
         // mApplicationInfo leaves ContextImpl.getFilesDir()/getDataDir() on the old path.
         BRLoadedApk.get(loadedApk)._set_mApplicationInfo(applicationInfo);
-        setLoadedApkFieldOptional(loadedApk, "mAppDir", applicationInfo.sourceDir);
-        setLoadedApkFieldOptional(loadedApk, "mResDir", applicationInfo.publicSourceDir);
-        setLoadedApkFieldOptional(loadedApk, "mSplitAppDirs", applicationInfo.splitSourceDirs);
-        setLoadedApkFieldOptional(loadedApk, "mSplitResDirs", applicationInfo.splitPublicSourceDirs);
-        setLoadedApkFieldOptional(loadedApk, "mSplitNames", applicationInfo.splitNames);
-        setLoadedApkFieldOptional(loadedApk, "mLibDir", applicationInfo.nativeLibraryDir);
         setLoadedApkField(loadedApk, "mDataDir", applicationInfo.dataDir, applicationInfo.packageName);
         setLoadedApkField(loadedApk, "mDataDirFile", virtualDataDir, applicationInfo.packageName);
 
@@ -1197,14 +1189,6 @@ public class BActivityThread extends IBActivityThread.Stub {
             top.niunaijun.blackbox.utils.Reflector.with(loadedApk).field(fieldName).set(value);
         } catch (Throwable error) {
             Slog.e(TAG, "Could not set LoadedApk." + fieldName + " for " + packageName, error);
-        }
-    }
-
-    private void setLoadedApkFieldOptional(Object loadedApk, String fieldName, Object value) {
-        if (value == null) return;
-        try {
-            top.niunaijun.blackbox.utils.Reflector.with(loadedApk).field(fieldName).set(value);
-        } catch (Throwable ignored) {
         }
     }
 
